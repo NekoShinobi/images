@@ -29,12 +29,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - image: ${{ github.repository_owner }}/coder-base
-            dockerfile: coder/base/Dockerfile
-          - image: ${{ github.repository_owner }}/coder-qmk
-            dockerfile:  coder/qmk/Dockerfile
-          - image: ${{ github.repository_owner }}/coder-rust
-            dockerfile:  coder/rust/Dockerfile
           - image: ${{ github.repository_owner }}/inbound-agent
             dockerfile:  jenkins/Dockerfile
           - image: ${{ github.repository_owner }}/rust-chef-sccache
@@ -110,3 +104,57 @@ jobs:
         # This step uses the identity token to provision an ephemeral certificate
         # against the sigstore community Fulcio instance.
         run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
+
+  # The Coder workspace images build together from coder/Dockerfile through
+  # docker-bake.hcl, so they share their lower layers (see that file).
+  coder:
+
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: 'v3.1.4'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log into registry ${{ env.REGISTRY }}
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pushes and the weekly schedule publish :main, which the Coder template
+      # pulls; a version tag publishes under its own name.
+      - name: Build and push the Coder images
+        id: bake
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
+        with:
+          source: .
+          targets: coder
+          push: ${{ github.event_name != 'pull_request' }}
+
+      - name: Sign the published Coder images
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          METADATA: ${{ steps.bake.outputs.metadata }}
+        run: |
+          echo "${METADATA}" \
+            | jq -r 'to_entries[] | .value | objects | select(has("containerimage.digest"))
+                | "\(.["image.name"] | split(",")[0])@\(.["containerimage.digest"])"' \
+            | xargs -I {} cosign sign --yes {}

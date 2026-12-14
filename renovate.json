@@ -1,3 +1,29 @@
 {
-  "extends": ["config:recommended"]
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions pinned in Dockerfiles with a `# renovate:` comment above the ARG",
+      "managerFilePatterns": ["/(^|/)Dockerfile[^/]*$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)( extractVersion=(?<extractVersion>\\S+))?\\s+ARG [A-Z0-9_]+=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The workspace tools release often: one pull request a week for all of them",
+      "matchFileNames": ["coder/Dockerfile"],
+      "matchDepNames": [
+        "@anthropic-ai/claude-code",
+        "openai/codex",
+        "oven-sh/bun",
+        "casey/just",
+        "ghcr.io/astral-sh/uv"
+      ],
+      "groupName": "workspace tools",
+      "schedule": ["* 0-5 * * 1"]
+    }
+  ]
 }

@@ -1,0 +1,177 @@
+# Coder workspace images, one stage per image. docker-bake.hcl builds them in
+# one go, so every image shares the foundation's layers, in the registry and on
+# the Docker host.
+#
+#   foundation  Coder's Ubuntu image plus the apt packages every workspace uses
+#   tools       downloads the single-binary tools; never published on its own
+#   base        foundation + tools: websites, and anything without a toolchain
+#   rust        + Rust stable and nightly, and the libraries the Rust projects link
+#   dotnet      + the .NET SDK, for the Jellyfin plugins
+#   qmk         + the QMK CLI
+#
+# The tools are the last layer of every image. They change most often, so a new
+# Claude Code or Codex replaces that one layer and leaves the toolchains alone.
+#
+# Everything goes outside /home/coder: the workspace mounts its home volume
+# there, which hides whatever the image put in it.
+
+FROM codercom/enterprise-base:ubuntu AS foundation
+
+USER root
+
+# Claude Code would otherwise install a second copy of itself into each home.
+# Rebuilding the image is how it updates.
+ENV DISABLE_AUTOUPDATER=1
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        fastfetch \
+        gpg-agent \
+        ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
+USER coder
+
+
+FROM foundation AS tools
+
+USER root
+WORKDIR /out
+
+# Every version is pinned, so a build is repeatable. Renovate opens a pull
+# request for each release (see renovate.json); merging it rebuilds the images.
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /uvx ./
+
+# renovate: datasource=github-releases depName=casey/just
+ARG JUST_VERSION=1.59.0
+RUN set -eux; \
+    file="just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"; \
+    url="https://github.com/casey/just/releases/download/${JUST_VERSION}"; \
+    curl -fsSLO "$url/$file"; \
+    curl -fsSL "$url/SHA256SUMS" | grep " $file\$" | sha256sum -c -; \
+    tar -xzf "$file" just; \
+    rm "$file"
+
+# renovate: datasource=github-releases depName=oven-sh/bun extractVersion=^bun-v(?<version>.+)$
+ARG BUN_VERSION=1.4.5
+RUN set -eux; \
+    url="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}"; \
+    curl -fsSLO "$url/bun-linux-x64.zip"; \
+    curl -fsSL "$url/SHASUMS256.txt" | grep " bun-linux-x64.zip\$" | sha256sum -c -; \
+    unzip -j bun-linux-x64.zip bun-linux-x64/bun; \
+    ln -s bun bunx; \
+    rm bun-linux-x64.zip
+
+# Match the version the Multica server runs.
+# renovate: datasource=github-releases depName=multica-ai/multica extractVersion=^v(?<version>.+)$
+ARG MULTICA_VERSION=0.14.3
+RUN set -eux; \
+    file="multica-cli-${MULTICA_VERSION}-linux-amd64.tar.gz"; \
+    url="https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}"; \
+    curl -fsSLO "$url/$file"; \
+    curl -fsSL "$url/checksums.txt" | grep " $file\$" | sha256sum -c -; \
+    tar -xzf "$file" multica; \
+    rm "$file"
+
+# renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>.+)$
+ARG CODEX_VERSION=0.177.1
+RUN set -eux; \
+    curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-x86_64-unknown-linux-musl.tar.gz" \
+        | tar -xz; \
+    mv codex-x86_64-unknown-linux-musl codex
+
+# The binary Claude Code's own installer downloads, checked against the
+# checksum in that release's manifest.
+# renovate: datasource=npm depName=@anthropic-ai/claude-code
+ARG CLAUDE_CODE_VERSION=2.1.341
+RUN set -eux; \
+    url="https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}"; \
+    sum="$(curl -fsSL "$url/manifest.json" | jq -r '.platforms["linux-x64"].checksum')"; \
+    curl -fsSL -o claude "$url/linux-x64/claude"; \
+    echo "$sum  claude" | sha256sum -c -; \
+    chmod 755 claude
+
+
+FROM foundation AS base
+
+COPY --from=tools /out/ /usr/local/bin/
+
+
+FROM foundation AS rust
+
+USER root
+
+# cmake and libssl-dev for the usual -sys crates, libdav1d-dev for AVIF in
+# ichiran, and musl-tools for the projects that also build a static binary.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        cmake \
+        libdav1d-dev \
+        libssl-dev \
+        musl-tools \
+        pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# The toolchains live in /opt, owned by coder so rustup can still add something
+# a project asks for. Cargo's registry cache and `cargo install` go to ~/.cargo,
+# which is on the home volume and survives a restart.
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/home/coder/.cargo \
+    PATH=/home/coder/.cargo/bin:/opt/cargo/bin:$PATH
+
+# Every project pins the stable or nightly channel, so the image carries both,
+# with what their rust-toolchain.toml files ask for. Renovate bumps this with
+# each Rust release, which rebuilds the layer with the stable and nightly of
+# that day.
+# renovate: datasource=docker depName=rust
+ARG RUST_RELEASE=1.100
+RUN set -eux; \
+    echo "Installing Rust ${RUST_RELEASE}"; \
+    export CARGO_HOME=/opt/cargo; \
+    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+        | sh -s -- -y --no-modify-path --profile minimal \
+            --default-toolchain stable \
+            --component clippy,rustfmt,rust-analyzer \
+            --target x86_64-unknown-linux-musl; \
+    /opt/cargo/bin/rustup toolchain install nightly --profile minimal; \
+    rm -rf /opt/rustup/downloads/* /opt/rustup/tmp/*; \
+    chown -R coder:coder /opt/rustup /opt/cargo
+
+COPY --from=tools /out/ /usr/local/bin/
+
+USER coder
+
+
+FROM foundation AS dotnet
+
+USER root
+
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1
+
+# Ubuntu's own build of the SDK. It still builds net9.0 projects, fetching that
+# targeting pack from NuGet.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends dotnet-sdk-10.0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=tools /out/ /usr/local/bin/
+
+USER coder
+
+
+FROM foundation AS qmk
+
+USER root
+
+# Installed for every user, on the system Python: a Python that uv downloaded
+# would land in root's home, which coder cannot read.
+RUN --mount=type=bind,from=tools,source=/out/uv,target=/usr/local/bin/uv \
+    UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
+    UV_PYTHON_PREFERENCE=only-system UV_NO_CACHE=1 \
+    uv tool install qmk
+
+COPY --from=tools /out/ /usr/local/bin/
+
+USER coder
