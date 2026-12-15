@@ -2,7 +2,9 @@
 # the foundation's layers. Locally: `docker buildx bake coder`, or name one
 # image, e.g. `docker buildx bake coder-rust`.
 
-variable "REGISTRY" {
+# Not REGISTRY: the workflow sets that to plain "ghcr.io" for its other jobs,
+# and Bake reads an environment variable of the same name.
+variable "IMAGE_PREFIX" {
   default = "ghcr.io/nekoshinobi"
 }
 
@@ -26,7 +28,7 @@ target "coder" {
   context    = "coder"
   dockerfile = "Dockerfile"
   target     = image
-  tags       = ["${REGISTRY}/coder-${image}:${TAG}"]
+  tags       = ["${IMAGE_PREFIX}/coder-${image}:${TAG}"]
   labels = {
     "org.opencontainers.image.source"   = "https://github.com/NekoShinobi/images"
     "org.opencontainers.image.revision" = GITHUB_SHA
