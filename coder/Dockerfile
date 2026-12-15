@@ -36,7 +36,9 @@ USER coder
 FROM foundation AS tools
 
 USER root
-WORKDIR /out
+
+# /out mirrors /usr/local, where each image copies it.
+WORKDIR /out/bin
 
 # Every version is pinned, so a build is repeatable. Renovate opens a pull
 # request for each release (see renovate.json); merging it rebuilds the images.
@@ -50,7 +52,7 @@ RUN set -eux; \
     url="https://github.com/casey/just/releases/download/${JUST_VERSION}"; \
     curl -fsSLO "$url/$file"; \
     curl -fsSL "$url/SHA256SUMS" | grep " $file\$" | sha256sum -c -; \
-    tar -xzf "$file" just; \
+    tar --no-same-owner -xzf "$file" just; \
     rm "$file"
 
 # renovate: datasource=github-releases depName=oven-sh/bun extractVersion=^bun-v(?<version>.+)$
@@ -71,15 +73,23 @@ RUN set -eux; \
     url="https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}"; \
     curl -fsSLO "$url/$file"; \
     curl -fsSL "$url/checksums.txt" | grep " $file\$" | sha256sum -c -; \
-    tar -xzf "$file" multica; \
+    tar --no-same-owner -xzf "$file" multica; \
     rm "$file"
 
+# The whole package, not only the codex binary: Codex runs commands through
+# codex-code-mode-host, which it looks for beside itself.
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>.+)$
 ARG CODEX_VERSION=0.177.1
 RUN set -eux; \
-    curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-x86_64-unknown-linux-musl.tar.gz" \
-        | tar -xz; \
-    mv codex-x86_64-unknown-linux-musl codex
+    file="codex-package-x86_64-unknown-linux-musl.tar.gz"; \
+    url="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}"; \
+    curl -fsSLO "$url/$file"; \
+    curl -fsSL "$url/codex-package_SHA256SUMS" | grep " $file\$" | sha256sum -c -; \
+    mkdir -p ../lib/codex; \
+    tar --no-same-owner -xzf "$file" -C ../lib/codex; \
+    ln -s ../lib/codex/bin/codex codex; \
+    test -x ../lib/codex/bin/codex-code-mode-host; \
+    rm "$file"
 
 # The binary Claude Code's own installer downloads, checked against the
 # checksum in that release's manifest.
@@ -95,7 +105,7 @@ RUN set -eux; \
 
 FROM foundation AS base
 
-COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /out/ /usr/local/
 
 
 FROM foundation AS rust
@@ -138,7 +148,7 @@ RUN set -eux; \
     rm -rf /opt/rustup/downloads/* /opt/rustup/tmp/*; \
     chown -R coder:coder /opt/rustup /opt/cargo
 
-COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /out/ /usr/local/
 
 USER coder
 
@@ -156,7 +166,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends dotnet-sdk-10.0 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /out/ /usr/local/
 
 USER coder
 
@@ -167,11 +177,11 @@ USER root
 
 # Installed for every user, on the system Python: a Python that uv downloaded
 # would land in root's home, which coder cannot read.
-RUN --mount=type=bind,from=tools,source=/out/uv,target=/usr/local/bin/uv \
+RUN --mount=type=bind,from=tools,source=/out/bin/uv,target=/usr/local/bin/uv \
     UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin \
     UV_PYTHON_PREFERENCE=only-system UV_NO_CACHE=1 \
     uv tool install qmk
 
-COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /out/ /usr/local/
 
 USER coder
