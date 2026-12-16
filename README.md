@@ -9,7 +9,7 @@ Built from `coder/Dockerfile` by `docker-bake.hcl`, and published to
 | Image | Adds to the shared base | For |
 | --- | --- | --- |
 | `coder-base` | nothing | websites, and anything without a toolchain |
-| `coder-rust` | Rust stable (clippy, rustfmt, rust-analyzer, musl target) and nightly; cmake, OpenSSL, dav1d, musl-tools | the Rust projects |
+| `coder-rust` | Rust stable and nightly (clippy, rustfmt, rust-analyzer; stable also has the musl target); bacon, cargo-audit; cmake, OpenSSL, dav1d, musl-tools | the Rust projects |
 | `coder-dotnet` | .NET 10 SDK | Jellyfin plugins |
 | `coder-qmk` | QMK CLI | keyboard firmware |
 
@@ -21,6 +21,7 @@ image. Renovate keeps the tool versions current, with one pull request a week.
 Nothing is installed under `/home/coder`, since the workspace's home volume
 covers it. In the Rust image `CARGO_HOME` is `~/.cargo`, so the registry cache
 and `cargo install` survive restarts, while the toolchains stay in the image.
+Multica also cleans up `target/` there, 12 hours after a task finishes.
 
 Build locally with `docker buildx bake coder`, or one image with
 `docker buildx bake coder-rust`.

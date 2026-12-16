@@ -20,7 +20,9 @@
         "openai/codex",
         "oven-sh/bun",
         "casey/just",
-        "ghcr.io/astral-sh/uv"
+        "ghcr.io/astral-sh/uv",
+        "Canop/bacon",
+        "rustsec/rustsec"
       ],
       "groupName": "workspace tools",
       "schedule": ["* 0-5 * * 1"]

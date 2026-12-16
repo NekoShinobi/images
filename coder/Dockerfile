@@ -5,6 +5,7 @@
 #   foundation  Coder's Ubuntu image plus the apt packages every workspace uses
 #   tools       downloads the single-binary tools; never published on its own
 #   base        foundation + tools: websites, and anything without a toolchain
+#   rust-tools  downloads bacon and cargo-audit, for the rust image only
 #   rust        + Rust stable and nightly, and the libraries the Rust projects link
 #   dotnet      + the .NET SDK, for the Jellyfin plugins
 #   qmk         + the QMK CLI
@@ -108,6 +109,34 @@ FROM foundation AS base
 COPY --from=tools /out/ /usr/local/
 
 
+FROM foundation AS rust-tools
+
+USER root
+
+WORKDIR /out/bin
+
+# `just dev` runs the API through bacon in nearly every Rust project.
+# renovate: datasource=github-releases depName=Canop/bacon extractVersion=^v(?<version>.+)$
+ARG BACON_VERSION=3.27.0
+RUN set -eux; \
+    name="bacon-v${BACON_VERSION}-x86_64-unknown-linux-musl"; \
+    url="https://github.com/Canop/bacon/releases/download/v${BACON_VERSION}"; \
+    curl -fsSLO "$url/$name.tar.gz"; \
+    curl -fsSL "$url/sha256sums" | grep " $name.tar.gz\$" | sha256sum -c -; \
+    tar --no-same-owner --strip-components=1 -xzf "$name.tar.gz" "$name/bacon"; \
+    rm "$name.tar.gz"
+
+# For `just deps-audit`. This project publishes no checksums.
+# renovate: datasource=github-releases depName=rustsec/rustsec extractVersion=^cargo-audit/v(?<version>.+)$
+ARG CARGO_AUDIT_VERSION=0.23.0
+RUN set -eux; \
+    name="cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}"; \
+    url="https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}"; \
+    curl -fsSLO "$url/$name.tgz"; \
+    tar --no-same-owner --strip-components=1 -xzf "$name.tgz" "$name/cargo-audit"; \
+    rm "$name.tgz"
+
+
 FROM foundation AS rust
 
 USER root
@@ -130,24 +159,32 @@ ENV RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/home/coder/.cargo \
     PATH=/home/coder/.cargo/bin:/opt/cargo/bin:$PATH
 
+# Multica gives each issue its own checkout, so its own target/, which runs to
+# gigabytes. This has Multica delete it 12 hours after the task, as it already
+# does the first three; the setting replaces its default list.
+ENV MULTICA_GC_ARTIFACT_PATTERNS=node_modules,.next,.turbo,target
+
 # Every project pins the stable or nightly channel, so the image carries both,
-# with what their rust-toolchain.toml files ask for. Renovate bumps this with
-# each Rust release, which rebuilds the layer with the stable and nightly of
-# that day.
+# with the same components: a project on nightly also runs clippy and rustfmt.
+# Renovate bumps this with each Rust release, which rebuilds the layer with the
+# stable and nightly of that day.
 # renovate: datasource=docker depName=rust
 ARG RUST_RELEASE=1.100
 RUN set -eux; \
     echo "Installing Rust ${RUST_RELEASE}"; \
     export CARGO_HOME=/opt/cargo; \
+    components=clippy,rustfmt,rust-analyzer; \
     curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
         | sh -s -- -y --no-modify-path --profile minimal \
             --default-toolchain stable \
-            --component clippy,rustfmt,rust-analyzer \
+            --component "$components" \
             --target x86_64-unknown-linux-musl; \
-    /opt/cargo/bin/rustup toolchain install nightly --profile minimal; \
+    /opt/cargo/bin/rustup toolchain install nightly --profile minimal \
+        --component "$components"; \
     rm -rf /opt/rustup/downloads/* /opt/rustup/tmp/*; \
     chown -R coder:coder /opt/rustup /opt/cargo
 
+COPY --from=rust-tools /out/ /usr/local/
 COPY --from=tools /out/ /usr/local/
 
 USER coder
