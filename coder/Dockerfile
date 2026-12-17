@@ -44,7 +44,7 @@ WORKDIR /out/bin
 # Every version is pinned, so a build is repeatable. Renovate opens a pull
 # request for each release (see renovate.json); merging it rebuilds the images.
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /uvx ./
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /uvx ./
 
 # renovate: datasource=github-releases depName=casey/just
 ARG JUST_VERSION=1.59.0
@@ -80,7 +80,7 @@ RUN set -eux; \
 # The whole package, not only the codex binary: Codex runs commands through
 # codex-code-mode-host, which it looks for beside itself.
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>.+)$
-ARG CODEX_VERSION=0.177.1
+ARG CODEX_VERSION=0.178.0
 RUN set -eux; \
     file="codex-package-x86_64-unknown-linux-musl.tar.gz"; \
     url="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}"; \
@@ -95,7 +95,7 @@ RUN set -eux; \
 # The binary Claude Code's own installer downloads, checked against the
 # checksum in that release's manifest.
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.341
+ARG CLAUDE_CODE_VERSION=2.1.351
 RUN set -eux; \
     url="https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}"; \
     sum="$(curl -fsSL "$url/manifest.json" | jq -r '.platforms["linux-x64"].checksum')"; \
