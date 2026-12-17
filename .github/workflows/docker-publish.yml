@@ -105,10 +105,51 @@ jobs:
         # against the sigstore community Fulcio instance.
         run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
 
+  # Builds each Coder workspace image and runs coder/test against it. Pull
+  # requests stop here; Renovate merges its own only once these pass.
+  coder-test:
+
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [base, rust, dotnet, qmk]
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # The Rust image is over 5 GB, and loading it into Docker briefly needs
+      # room for two copies.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Fills the build cache that the publishing job below then reads.
+      - name: Build the image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          CACHE: gha
+          TAG: test
+        with:
+          source: .
+          targets: coder-${{ matrix.image }}
+          load: true
+
+      - name: Test the image
+        run: coder/test/test.sh ghcr.io/nekoshinobi/coder-${{ matrix.image }}:test ${{ matrix.image }}
+
   # The Coder workspace images build together from coder/Dockerfile through
-  # docker-bake.hcl, so they share their lower layers (see that file).
+  # docker-bake.hcl, so they share their lower layers (see that file). Nothing
+  # is published unless every image passed its tests.
   coder:
 
+    needs: coder-test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -120,7 +161,6 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install cosign
-        if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: 'v3.1.4'
@@ -147,10 +187,9 @@ jobs:
         with:
           source: .
           targets: coder
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
 
       - name: Sign the published Coder images
-        if: ${{ github.event_name != 'pull_request' }}
         env:
           METADATA: ${{ steps.bake.outputs.metadata }}
         run: |

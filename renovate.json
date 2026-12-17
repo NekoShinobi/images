@@ -1,6 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "minimumReleaseAge": "3 days",
+  "platformAutomerge": false,
   "customManagers": [
     {
       "customType": "regex",
@@ -26,6 +28,17 @@
       ],
       "groupName": "workspace tools",
       "schedule": ["* 0-5 * * 1"]
+    },
+    {
+      "description": "Updates that coder/test checks merge themselves once those tests pass. Major versions wait for a person.",
+      "matchFileNames": ["coder/Dockerfile", "coder/test/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "The Multica CLI must match the Multica server's version, so its updates wait for a person",
+      "matchDepNames": ["multica-ai/multica"],
+      "automerge": false
     }
   ]
 }
