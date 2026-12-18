@@ -190,6 +190,26 @@ COPY --from=tools /out/ /usr/local/
 USER coder
 
 
+FROM foundation AS node-tools
+
+USER root
+
+WORKDIR /out
+
+# Node.js for the .NET image: the Jellyfin plugins check and test their scripts
+# with it. /out mirrors /usr/local, like the tools stage.
+# renovate: datasource=node-version depName=node
+ARG NODE_VERSION=26.15.0
+RUN set -eux; \
+    file="node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    url="https://nodejs.org/dist/v${NODE_VERSION}"; \
+    curl -fsSLO "$url/$file"; \
+    curl -fsSL "$url/SHASUMS256.txt" | grep " $file\$" | sha256sum -c -; \
+    tar --no-same-owner --strip-components=1 -xJf "$file"; \
+    mv CHANGELOG.md README.md LICENSE share/doc/node/; \
+    rm "$file"
+
+
 FROM foundation AS dotnet
 
 USER root
@@ -203,6 +223,26 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends dotnet-sdk-10.0 \
     && rm -rf /var/lib/apt/lists/*
 
+# The .NET 9 runtimes as well, which projects that still target net9.0 need to
+# run their tests (a Jellyfin 10.11 plugin, say). Ubuntu 26.04 doesn't package
+# them, so they come from Microsoft's release, checked against the hash in its
+# release metadata, and go beside the SDK. The ASP.NET Core download includes
+# the base runtime.
+# renovate: datasource=dotnet-version depName=dotnet-runtime
+ARG DOTNET9_RUNTIME_VERSION=9.0.23
+RUN set -eux; \
+    meta="https://builds.dotnet.microsoft.com/dotnet/release-metadata/9.0/releases.json"; \
+    file="$(curl -fsSL "$meta" | jq -c --arg v "$DOTNET9_RUNTIME_VERSION" \
+        '.releases[] | select(."release-version" == $v) | ."aspnetcore-runtime".files[] | select(.name == "aspnetcore-runtime-linux-x64.tar.gz")')"; \
+    curl -fsSL -o runtime.tar.gz "$(echo "$file" | jq -r .url)"; \
+    echo "$(echo "$file" | jq -r .hash)  runtime.tar.gz" | sha512sum -c -; \
+    mkdir runtime; \
+    tar --no-same-owner -xzf runtime.tar.gz -C runtime; \
+    cp -a runtime/shared/. /usr/lib/dotnet/shared/; \
+    rm -r runtime runtime.tar.gz; \
+    dotnet --list-runtimes | grep "^Microsoft.AspNetCore.App ${DOTNET9_RUNTIME_VERSION} "
+
+COPY --from=node-tools /out/ /usr/local/
 COPY --from=tools /out/ /usr/local/
 
 USER coder

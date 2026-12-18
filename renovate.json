@@ -24,7 +24,9 @@
         "casey/just",
         "ghcr.io/astral-sh/uv",
         "Canop/bacon",
-        "rustsec/rustsec"
+        "rustsec/rustsec",
+        "node",
+        "dotnet-runtime"
       ],
       "groupName": "workspace tools",
       "schedule": ["* 0-5 * * 1"]
@@ -34,6 +36,11 @@
       "matchFileNames": ["coder/Dockerfile", "coder/test/**"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
+    },
+    {
+      "description": "The .NET image adds the .NET 9 runtime only for projects that still target net9.0; .NET 10 comes from Ubuntu",
+      "matchDepNames": ["dotnet-runtime"],
+      "allowedVersions": "<10"
     },
     {
       "description": "The Multica CLI must match the Multica server's version, so its updates wait for a person",

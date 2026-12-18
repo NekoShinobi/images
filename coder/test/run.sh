@@ -153,6 +153,25 @@ dotnet_project() {
   [ "$(dotnet run --project "$work/hello")" = "Hello, World!" ]
 }
 
+# Projects that still target net9.0, such as a Jellyfin 10.11 plugin, need the .NET 9
+# runtimes to run their tests; the SDK alone only builds them.
+dotnet9_project() {
+  dotnet new console --output "$work/hello9" > /dev/null || return 1
+  sed -i 's#<TargetFramework>[^<]*</TargetFramework>#<TargetFramework>net9.0</TargetFramework>#' "$work/hello9/hello9.csproj"
+  [ "$(dotnet run --project "$work/hello9" 2>&1)" = "Hello, World!" ] || { echo "a net9.0 app did not run:"; dotnet run --project "$work/hello9" 2>&1 | tail -n 3; return 1; }
+  grep -q '^Microsoft.AspNetCore.App 9\.' <<< "$(dotnet --list-runtimes)" || { echo "no ASP.NET Core 9 runtime"; return 1; }
+}
+
+# Node.js, which the Jellyfin plugins use to check and test their scripts.
+node_tools() {
+  local dir="$work/node"
+  mkdir -p "$dir"
+  npm --version > /dev/null && npx --version > /dev/null || { echo "npm or npx does not run"; return 1; }
+  printf "import test from 'node:test';\nimport assert from 'node:assert';\ntest('adds', () => assert.equal(1 + 1, 2));\n" > "$dir/add.test.mjs"
+  node --check "$dir/add.test.mjs" || return 1
+  node --test "$dir/add.test.mjs" > /dev/null || { echo "node --test failed"; return 1; }
+}
+
 case "$image" in
   base)
     check "Vite's WebSocket proxy works on bun" vite_websocket_proxy
@@ -164,6 +183,8 @@ case "$image" in
     ;;
   dotnet)
     check "a .NET app builds and runs" dotnet_project
+    check "a net9.0 app runs on the .NET 9 runtime" dotnet9_project
+    check "Node.js runs its tests" node_tools
     ;;
   qmk)
     check "the QMK CLI runs" qmk --version

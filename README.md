@@ -10,7 +10,7 @@ Built from `coder/Dockerfile` by `docker-bake.hcl`, and published to
 | --- | --- | --- |
 | `coder-base` | nothing | websites, and anything without a toolchain |
 | `coder-rust` | Rust stable and nightly (clippy, rustfmt, rust-analyzer; stable also has the musl target); bacon, cargo-audit; cmake, OpenSSL, dav1d, musl-tools | the Rust projects |
-| `coder-dotnet` | .NET 10 SDK | Jellyfin plugins |
+| `coder-dotnet` | .NET 10 SDK, the .NET 9 runtimes for net9.0 projects' tests, Node.js LTS | Jellyfin plugins |
 | `coder-qmk` | QMK CLI | keyboard firmware |
 
 Every image starts from Coder's Ubuntu image and ends with the same tools, all
@@ -40,7 +40,8 @@ seconds (the Rust image takes about 15):
   a backend that refuses one. Bun before 1.4.5 failed both.
 - Rust: a crate that links OpenSSL passes fmt, clippy, its tests and a run on
   stable and on nightly; a musl build is static; bacon, cargo-audit, dav1d.
-- .NET: a new console app runs. QMK: the CLI runs.
+- .NET: a new console app runs on .NET 10 and on .NET 9, and Node.js runs a
+  test. QMK: the CLI runs.
 
 ```sh
 TAG=test docker buildx bake --load coder-rust
