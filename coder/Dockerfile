@@ -68,7 +68,7 @@ RUN set -eux; \
 
 # Match the version the Multica server runs.
 # renovate: datasource=github-releases depName=multica-ai/multica extractVersion=^v(?<version>.+)$
-ARG MULTICA_VERSION=0.14.3
+ARG MULTICA_VERSION=0.16.1
 RUN set -eux; \
     file="multica-cli-${MULTICA_VERSION}-linux-amd64.tar.gz"; \
     url="https://github.com/multica-ai/multica/releases/download/v${MULTICA_VERSION}"; \
