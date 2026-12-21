@@ -80,7 +80,7 @@ RUN set -eux; \
 # The whole package, not only the codex binary: Codex runs commands through
 # codex-code-mode-host, which it looks for beside itself.
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>.+)$
-ARG CODEX_VERSION=0.178.0
+ARG CODEX_VERSION=0.179.0
 RUN set -eux; \
     file="codex-package-x86_64-unknown-linux-musl.tar.gz"; \
     url="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}"; \
@@ -95,7 +95,7 @@ RUN set -eux; \
 # The binary Claude Code's own installer downloads, checked against the
 # checksum in that release's manifest.
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.351
+ARG CLAUDE_CODE_VERSION=2.1.352
 RUN set -eux; \
     url="https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}"; \
     sum="$(curl -fsSL "$url/manifest.json" | jq -r '.platforms["linux-x64"].checksum')"; \
@@ -199,7 +199,7 @@ WORKDIR /out
 # Node.js for the .NET image: the Jellyfin plugins check and test their scripts
 # with it. /out mirrors /usr/local, like the tools stage.
 # renovate: datasource=node-version depName=node
-ARG NODE_VERSION=26.15.0
+ARG NODE_VERSION=26.15.1
 RUN set -eux; \
     file="node-v${NODE_VERSION}-linux-x64.tar.xz"; \
     url="https://nodejs.org/dist/v${NODE_VERSION}"; \
