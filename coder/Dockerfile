@@ -47,7 +47,7 @@ WORKDIR /out/bin
 COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /uvx ./
 
 # renovate: datasource=github-releases depName=casey/just
-ARG JUST_VERSION=1.59.0
+ARG JUST_VERSION=1.60.0
 RUN set -eux; \
     file="just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"; \
     url="https://github.com/casey/just/releases/download/${JUST_VERSION}"; \
@@ -57,7 +57,7 @@ RUN set -eux; \
     rm "$file"
 
 # renovate: datasource=github-releases depName=oven-sh/bun extractVersion=^bun-v(?<version>.+)$
-ARG BUN_VERSION=1.4.5
+ARG BUN_VERSION=1.5.0
 RUN set -eux; \
     url="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}"; \
     curl -fsSLO "$url/bun-linux-x64.zip"; \
@@ -80,7 +80,7 @@ RUN set -eux; \
 # The whole package, not only the codex binary: Codex runs commands through
 # codex-code-mode-host, which it looks for beside itself.
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>.+)$
-ARG CODEX_VERSION=0.179.0
+ARG CODEX_VERSION=0.180.0
 RUN set -eux; \
     file="codex-package-x86_64-unknown-linux-musl.tar.gz"; \
     url="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}"; \
@@ -95,7 +95,7 @@ RUN set -eux; \
 # The binary Claude Code's own installer downloads, checked against the
 # checksum in that release's manifest.
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.352
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN set -eux; \
     url="https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}"; \
     sum="$(curl -fsSL "$url/manifest.json" | jq -r '.platforms["linux-x64"].checksum')"; \
